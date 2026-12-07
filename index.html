@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Retro gra Bench Press. Oddaj głos i wybierz, które zadania warto podjąć.">
+  <title>Bench Press — Muscle Beach Arcade</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script src="game.js" defer></script>
+</head>
+<body>
+  <main class="arcade">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Bench Press — początek gry">BENCH<span>PRESS</span></a>
+      <div class="top-meta">
+        <span class="demo-label"><i></i> LOKALNE DEMO</span>
+        <span class="divider">|</span>
+        <span>MUSCLE BEACH, CA <b>✳</b></span>
+        <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="false" aria-label="Włącz dźwięk">♫ OFF</button>
+      </div>
+    </header>
+
+    <section class="scene" aria-label="Oryginalna pixel-artowa scena z Muscle Beach Venice">
+      <canvas id="scene-canvas" width="320" height="128" aria-hidden="true"></canvas>
+      <div class="scene-title"><span>MUSCLE BEACH</span><span>VENICE · EST. 1963</span></div>
+      <div class="scanlines" aria-hidden="true"></div>
+    </section>
+
+    <div class="game-cabinet">
+      <section id="intro-screen" class="screen intro-screen">
+        <div class="coin-label">★ &nbsp;NO COINS NEEDED&nbsp; ★</div>
+        <p class="eyebrow">THE PEOPLE'S IDEA GYM</p>
+        <h1>BENCH<br><span>PRESS</span></h1>
+        <p class="intro-copy">Pomysły na sztangę. Twój głos pomoże wybrać,<br class="desktop-only"> co z ławeczki trafi na deskę kreślarską.</p>
+        <div class="mascot-caption"><span>✦</span> GOTOWY NA SERIĘ? <span>✦</span></div>
+        <button id="start-button" class="pixel-button start-button" type="button">START GAME &nbsp;▶</button>
+        <p class="local-note">Prototyp z przykładowymi zadaniami.<br>Twoje głosy zostają tylko w tej przeglądarce.</p>
+      </section>
+
+      <section id="game-screen" class="screen play-screen" hidden>
+        <div class="game-status">
+          <span id="round-status">ZADANIE 01 / 17</span>
+          <span id="new-badge" class="new-badge" hidden>★ NOWE</span>
+          <span>TWÓJ SET <b id="session-count">00</b></span>
+        </div>
+        <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+
+        <article class="task-card">
+          <span id="task-number" class="task-number">NO. 001</span>
+          <h2 id="task-title">Zadanie 1</h2>
+          <p id="task-description"></p>
+          <div class="vote-results">
+            <div class="vote-total total-yes"><span>▲ TAK</span><strong id="yes-total">0</strong></div>
+            <div class="vote-meter" aria-hidden="true"><div id="yes-meter" class="meter-yes"></div><div id="no-meter" class="meter-no"></div></div>
+            <div class="vote-total total-no"><span>▼ NIE</span><strong id="no-total">0</strong></div>
+          </div>
+          <p id="saved-vote" class="saved-vote" hidden></p>
+        </article>
+
+        <p id="game-message" class="game-message" role="status">TWÓJ GŁOS, TWOJA SIŁA.</p>
+        <div class="vote-buttons">
+          <button id="vote-no" class="pixel-button vote-button no-button" type="button" aria-label="Zagłosuj nie">
+            <span class="vote-arrow">▼</span><span>NIE</span><small>[ N ]</small>
+          </button>
+          <button id="skip-button" class="skip-button" type="button">POMIŃ <span>↷</span></button>
+          <button id="vote-yes" class="pixel-button vote-button yes-button" type="button" aria-label="Zagłosuj tak">
+            <span class="vote-arrow">▲</span><span>TAK</span><small>[ Y ]</small>
+          </button>
+        </div>
+      </section>
+
+      <section id="results-screen" class="screen results-screen" hidden>
+        <p class="eyebrow">SERIA UKOŃCZONA</p>
+        <div class="trophy" aria-hidden="true">★</div>
+        <h2>DOBRA ROBOTA!</h2>
+        <p id="results-summary" class="results-summary"></p>
+        <div id="results-list" class="results-list" aria-label="Wyniki zadań"></div>
+        <button id="again-button" class="pixel-button start-button" type="button">JESZCZE JEDNA SERIA</button>
+      </section>
+
+      <footer class="cabinet-footer">
+        <span>BENCH PRESS ARCADE</span>
+        <span id="footer-status">17 PRZYKŁADOWYCH ZADAŃ</span>
+        <span>WYNIKI TYLKO LOKALNIE</span>
+      </footer>
+    </div>
+  </main>
+</body>
+</html>

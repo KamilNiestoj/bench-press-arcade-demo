@@ -1,0 +1,325 @@
+"use strict";
+
+const $ = (selector) => document.querySelector(selector);
+const STORAGE_KEY = "bench-press-arcade-demo";
+const tasks = Array.from({ length: 17 }, (_, index) => {
+  const number = index + 1;
+  return {
+    id: `task-${number}`,
+    title: `Zadanie ${number}`,
+    description: `To jest przykładowy punkt ${number} z listy pomysłów.`,
+    yes: (number * 7) % 17,
+    no: (number * 3) % 11,
+  };
+});
+
+function readStorage() {
+  try {
+    const stored = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+    const votes = stored.votes && typeof stored.votes === "object" ? stored.votes : {};
+    const seen = Array.isArray(stored.seen) ? stored.seen.filter((id) => typeof id === "string") : null;
+    return { votes, seen };
+  } catch {
+    return { votes: {}, seen: null };
+  }
+}
+
+function writeStorage() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      votes: state.votes,
+      seen: tasks.map((task) => task.id),
+    }));
+  } catch {
+    state.persistenceAvailable = false;
+  }
+}
+
+const saved = readStorage();
+const knownTaskIds = saved.seen || tasks.slice(0, -3).map((task) => task.id);
+const state = {
+  votes: Object.fromEntries(
+    Object.entries(saved.votes).filter(([id, vote]) =>
+      tasks.some((task) => task.id === id) && (vote === "yes" || vote === "no")),
+  ),
+  newTasks: new Set(tasks.filter((task) => !knownTaskIds.includes(task.id)).map((task) => task.id)),
+  screen: "intro",
+  index: 0,
+  sessionVotes: new Set(),
+  sound: false,
+  liftUntil: 0,
+  busy: false,
+  persistenceAvailable: true,
+};
+
+function setMessage(text, className = "") {
+  const element = $("#game-message");
+  if (!element) return;
+  element.textContent = text;
+  element.className = `game-message ${className}`.trim();
+}
+
+function taskTotals(task) {
+  const personalVote = state.votes[task.id];
+  return {
+    yes: task.yes + Number(personalVote === "yes"),
+    no: task.no + Number(personalVote === "no"),
+  };
+}
+
+function playTone(frequency, duration = 0.08, type = "square") {
+  if (!state.sound) return;
+  try {
+    const audio = new AudioContext();
+    const oscillator = audio.createOscillator();
+    const gain = audio.createGain();
+    oscillator.type = type;
+    oscillator.frequency.value = frequency;
+    gain.gain.setValueAtTime(0.055, audio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + duration);
+    oscillator.connect(gain);
+    gain.connect(audio.destination);
+    oscillator.start();
+    oscillator.stop(audio.currentTime + duration);
+    oscillator.onended = () => audio.close();
+  } catch {
+    state.sound = false;
+  }
+}
+
+function showScreen(screen) {
+  state.screen = screen;
+  $("#intro-screen").hidden = screen !== "intro";
+  $("#game-screen").hidden = screen !== "game";
+  $("#results-screen").hidden = screen !== "results";
+  if (screen === "game") renderTask();
+  if (screen === "results") renderResults();
+}
+
+function startGame() {
+  state.index = 0;
+  state.sessionVotes.clear();
+  $("#session-count").textContent = "00";
+  showScreen("game");
+  playTone(440, 0.07);
+  setTimeout(() => playTone(660, 0.09), 90);
+}
+
+function renderTask() {
+  state.busy = false;
+  if (state.index >= tasks.length) {
+    showScreen("results");
+    return;
+  }
+
+  const task = tasks[state.index];
+  const totals = taskTotals(task);
+  const totalVotes = totals.yes + totals.no;
+  $("#round-status").textContent = `ZADANIE ${String(state.index + 1).padStart(2, "0")} / ${tasks.length}`;
+  $("#task-number").textContent = `NO. ${String(state.index + 1).padStart(3, "0")}`;
+  $("#task-title").textContent = task.title;
+  $("#task-description").textContent = task.description;
+  $("#new-badge").hidden = !state.newTasks.has(task.id);
+  $("#yes-total").textContent = totals.yes;
+  $("#no-total").textContent = totals.no;
+  $("#yes-meter").style.width = `${totalVotes ? (totals.yes / totalVotes) * 100 : 0}%`;
+  $("#no-meter").style.width = `${totalVotes ? (totals.no / totalVotes) * 100 : 0}%`;
+  $("#progress-bar").style.width = `${((state.index + 1) / tasks.length) * 100}%`;
+  $("#session-count").textContent = String(state.sessionVotes.size).padStart(2, "0");
+
+  const previousVote = state.votes[task.id];
+  $("#saved-vote").hidden = !previousVote;
+  $("#saved-vote").textContent = previousVote
+    ? `★ TWÓJ GŁOS: ${previousVote === "yes" ? "TAK" : "NIE"} · ZAGŁOSUJ PONOWNIE, BY GO ZMIENIĆ`
+    : "";
+  setMessage(!state.persistenceAvailable
+    ? "PRZEGLĄDARKA NIE ZAPISAŁA DANYCH — GŁOS JEST TYLKO W TEJ SESJI."
+    : previousVote ? "MOŻESZ ZMIENIĆ SWÓJ GŁOS." : "TWÓJ GŁOS, TWOJA SIŁA.",
+  state.persistenceAvailable ? "" : "message-warning");
+  drawScene();
+}
+
+function submitVote(choice) {
+  const task = tasks[state.index];
+  if (!task || state.busy || (choice !== "yes" && choice !== "no")) return;
+  state.busy = true;
+  state.votes[task.id] = choice;
+  state.sessionVotes.add(task.id);
+  state.liftUntil = performance.now() + 550;
+  writeStorage();
+  playTone(choice === "yes" ? 880 : 190, 0.14, choice === "yes" ? "square" : "triangle");
+  drawScene();
+  state.index += 1;
+  setTimeout(renderTask, 120);
+}
+
+function skipTask() {
+  if (state.index >= tasks.length || state.busy) return;
+  state.busy = true;
+  playTone(260, 0.06, "triangle");
+  state.index += 1;
+  renderTask();
+}
+
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (character) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[character]);
+}
+
+function renderResults() {
+  let totalYes = 0;
+  let totalNo = 0;
+  for (const task of tasks) {
+    const totals = taskTotals(task);
+    totalYes += totals.yes;
+    totalNo += totals.no;
+  }
+  $("#results-summary").textContent =
+    `W TEJ SERII ZAGŁOSOWAŁEŚ NA ${state.sessionVotes.size} ZADAŃ. ` +
+    `PRZYKŁADOWY WYNIK WSZYSTKICH GRACZY: ${totalYes} × TAK / ${totalNo} × NIE.`;
+  $("#results-list").innerHTML = tasks.map((task, index) => {
+    const totals = taskTotals(task);
+    const vote = state.votes[task.id];
+    return `<button class="result-row" type="button" data-task-index="${index}">
+      <span class="result-task">${state.newTasks.has(task.id) ? '<span class="result-new">★ NOWE · </span>' : ""}${escapeHtml(task.title)}</span>
+      <span class="result-votes"><b>▲ ${totals.yes}</b> · <em>▼ ${totals.no}</em>${vote ? ` · TWÓJ GŁOS: ${vote === "yes" ? "TAK" : "NIE"}` : ""}</span>
+      <span class="result-open">OTWÓRZ ↗</span>
+    </button>`;
+  }).join("");
+
+  $("#results-list").querySelectorAll("[data-task-index]").forEach((button) => {
+    button.addEventListener("click", () => {
+      state.index = Number(button.dataset.taskIndex);
+      showScreen("game");
+    });
+  });
+}
+
+function drawScene() {
+  const canvas = $("#scene-canvas");
+  const context = canvas.getContext("2d", { alpha: false });
+  const palette = {
+    sky: "#79c9e8", sun: "#ffda69", ocean: "#4c8ee8", wave: "#81def2",
+    sand: "#e5ba79", sandLight: "#f4d395", purple: "#7352bf", dark: "#282447",
+    mint: "#36e6a1", coral: "#ff708f", teal: "#238f9a", white: "#fff2d6",
+    shadow: "#88669a", wood: "#bc7849",
+  };
+  const pixel = (x, y, width, height, color) => {
+    context.fillStyle = color;
+    context.fillRect(x, y, width, height);
+  };
+
+  pixel(0, 0, 320, 55, palette.sky);
+  pixel(254, 12, 26, 26, palette.sun);
+  pixel(259, 8, 16, 4, palette.sun);
+  pixel(259, 38, 16, 4, palette.sun);
+  pixel(250, 17, 4, 16, palette.sun);
+  pixel(280, 17, 4, 16, palette.sun);
+
+  pixel(0, 54, 320, 34, palette.ocean);
+  for (let x = 0; x < 320; x += 37) {
+    pixel(x + 4, 61 + (x % 3) * 3, 18, 2, palette.wave);
+    pixel(x + 21, 76 - (x % 4) * 2, 12, 2, palette.wave);
+  }
+  pixel(0, 87, 320, 41, palette.sand);
+  pixel(0, 87, 320, 4, palette.sandLight);
+  for (let x = 13; x < 320; x += 29) pixel(x, 101 + (x % 3) * 5, 2, 2, palette.sandLight);
+
+  // Venice palm and lifeguard tower.
+  pixel(24, 35, 7, 58, palette.wood);
+  pixel(8, 31, 25, 5, palette.teal);
+  pixel(4, 37, 22, 4, palette.mint);
+  pixel(29, 34, 20, 4, palette.mint);
+  pixel(37, 40, 4, 7, palette.teal);
+  pixel(10, 26, 6, 5, palette.mint);
+  pixel(45, 28, 8, 5, palette.mint);
+  pixel(7, 20, 18, 6, palette.teal);
+  pixel(32, 24, 20, 5, palette.teal);
+  pixel(205, 45, 24, 4, palette.coral);
+  pixel(210, 49, 3, 27, palette.wood);
+  pixel(223, 49, 3, 27, palette.wood);
+  pixel(207, 54, 19, 3, palette.white);
+
+  // Original gym buddy lifting a tiny pixel barbell.
+  const bounce = state.liftUntil > performance.now() ? 3 : 0;
+  const mascotY = 76 - bounce;
+  pixel(101, 55 - bounce, 4, 34 + bounce, palette.dark);
+  pixel(218, 55 - bounce, 4, 34 + bounce, palette.dark);
+  pixel(97, 54 - bounce, 10, 4, palette.dark);
+  pixel(216, 54 - bounce, 10, 4, palette.dark);
+  pixel(100, 58 - bounce, 125, 3, palette.shadow);
+  pixel(122, 85, 100, 5, palette.dark);
+  pixel(130, 90, 4, 15, palette.dark);
+  pixel(210, 90, 4, 15, palette.dark);
+  pixel(122, 102, 98, 4, palette.purple);
+
+  pixel(147, 63 - bounce, 8, 17, palette.coral);
+  pixel(155, 61 - bounce, 13, 5, palette.coral);
+  pixel(174, 61 - bounce, 13, 5, palette.coral);
+  pixel(186, 63 - bounce, 8, 17, palette.coral);
+  pixel(133, 47 - bounce, 76, 4, palette.dark);
+  pixel(138, 42 - bounce, 8, 14, palette.purple);
+  pixel(197, 42 - bounce, 8, 14, palette.purple);
+  pixel(132, 45 - bounce, 4, 9, palette.white);
+  pixel(207, 45 - bounce, 4, 9, palette.white);
+
+  pixel(154, mascotY + 10, 34, 20, palette.mint);
+  pixel(159, mascotY + 5, 24, 7, palette.mint);
+  pixel(150, mascotY + 15, 5, 12, palette.mint);
+  pixel(187, mascotY + 15, 5, 12, palette.mint);
+  pixel(158, mascotY + 27, 8, 7, palette.teal);
+  pixel(176, mascotY + 27, 8, 7, palette.teal);
+  pixel(159, mascotY + 13, 5, 6, palette.dark);
+  pixel(177, mascotY + 13, 5, 6, palette.dark);
+  pixel(160, mascotY + 14, 2, 2, palette.white);
+  pixel(178, mascotY + 14, 2, 2, palette.white);
+  pixel(165, mascotY + 22, 12, 3, palette.dark);
+  pixel(166, mascotY + 26, 3, 2, palette.white);
+  pixel(174, mascotY + 26, 3, 2, palette.white);
+  pixel(157, mascotY + 7, 28, 4, palette.coral);
+  pixel(149, mascotY + 18, 5, 5, palette.sun);
+  pixel(188, mascotY + 18, 5, 5, palette.sun);
+
+  if (bounce) {
+    pixel(120, 35, 4, 4, palette.sun);
+    pixel(228, 39, 3, 3, palette.sun);
+    pixel(190, 31, 3, 3, palette.coral);
+    requestAnimationFrame(drawScene);
+  }
+}
+
+$("#start-button").addEventListener("click", startGame);
+$("#again-button").addEventListener("click", startGame);
+$("#vote-no").addEventListener("click", () => submitVote("no"));
+$("#vote-yes").addEventListener("click", () => submitVote("yes"));
+$("#skip-button").addEventListener("click", skipTask);
+$("#sound-toggle").addEventListener("click", (event) => {
+  state.sound = !state.sound;
+  event.currentTarget.textContent = state.sound ? "♫ ON" : "♫ OFF";
+  event.currentTarget.setAttribute("aria-pressed", String(state.sound));
+  event.currentTarget.setAttribute("aria-label", state.sound ? "Wyłącz dźwięk" : "Włącz dźwięk");
+  if (state.sound) playTone(520);
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+  if (state.screen === "intro" && (event.key === "Enter" || event.key === " ")) {
+    event.preventDefault();
+    startGame();
+    return;
+  }
+  if (state.screen !== "game") return;
+  const key = event.key.toLowerCase();
+  if (key === "y") submitVote("yes");
+  if (key === "n") submitVote("no");
+  if (key === "arrowright") skipTask();
+});
+
+showScreen("intro");
+writeStorage();
+drawScene();
