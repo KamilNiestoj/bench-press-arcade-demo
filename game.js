@@ -2,7 +2,9 @@
 
 const $ = (selector) => document.querySelector(selector);
 const STORAGE_KEY = "bench-press-arcade-demo";
-const tasks = Array.from({ length: 17 }, (_, index) => {
+const PUBLIC_REPO = "KamilNiestoj/bench-press-arcade-demo";
+const PUBLIC_LABEL = "arcade: public";
+const demoTasks = Array.from({ length: 17 }, (_, index) => {
   const number = index + 1;
   return {
     id: `task-${number}`,
@@ -12,6 +14,7 @@ const tasks = Array.from({ length: 17 }, (_, index) => {
     no: (number * 3) % 11,
   };
 });
+let tasks = demoTasks;
 
 function readStorage() {
   try {
@@ -36,16 +39,17 @@ function writeStorage() {
 }
 
 const saved = readStorage();
-const knownTaskIds = saved.seen || tasks.slice(0, -3).map((task) => task.id);
+const knownTaskIds = saved.seen || demoTasks.slice(0, -3).map((task) => task.id);
 const state = {
   votes: Object.fromEntries(
     Object.entries(saved.votes).filter(([id, vote]) =>
-      tasks.some((task) => task.id === id) && (vote === "yes" || vote === "no")),
+      demoTasks.some((task) => task.id === id) && (vote === "yes" || vote === "no")),
   ),
-  newTasks: new Set(tasks.filter((task) => !knownTaskIds.includes(task.id)).map((task) => task.id)),
+  newTasks: new Set(demoTasks.filter((task) => !knownTaskIds.includes(task.id)).map((task) => task.id)),
   screen: "intro",
   index: 0,
   sessionVotes: new Set(),
+  source: "demo",
   sound: false,
   liftUntil: 0,
   busy: false,
@@ -60,6 +64,7 @@ function setMessage(text, className = "") {
 }
 
 function taskTotals(task) {
+  if (task.source === "github") return { yes: task.yes, no: task.no };
   const personalVote = state.votes[task.id];
   return {
     yes: task.yes + Number(personalVote === "yes"),
@@ -101,6 +106,7 @@ function startGame() {
   state.sessionVotes.clear();
   $("#session-count").textContent = "00";
   showScreen("game");
+  if (state.source === "github") writeStorage();
   playTone(440, 0.07);
   setTimeout(() => playTone(660, 0.09), 90);
 }
@@ -115,10 +121,15 @@ function renderTask() {
   const task = tasks[state.index];
   const totals = taskTotals(task);
   const totalVotes = totals.yes + totals.no;
+  const isGitHubTask = task.source === "github";
   $("#round-status").textContent = `ZADANIE ${String(state.index + 1).padStart(2, "0")} / ${tasks.length}`;
   $("#task-number").textContent = `NO. ${String(state.index + 1).padStart(3, "0")}`;
   $("#task-title").textContent = task.title;
   $("#task-description").textContent = task.description;
+  $("#issue-link").hidden = !isGitHubTask;
+  if (isGitHubTask) $("#issue-link").href = task.githubUrl;
+  $("#skip-button").textContent = isGitHubTask ? "DALEJ ↷" : "POMIŃ ↷";
+  $("#session-metric").hidden = isGitHubTask;
   $("#new-badge").hidden = !state.newTasks.has(task.id);
   $("#yes-total").textContent = totals.yes;
   $("#no-total").textContent = totals.no;
@@ -127,21 +138,28 @@ function renderTask() {
   $("#progress-bar").style.width = `${((state.index + 1) / tasks.length) * 100}%`;
   $("#session-count").textContent = String(state.sessionVotes.size).padStart(2, "0");
 
-  const previousVote = state.votes[task.id];
+  const previousVote = isGitHubTask ? null : state.votes[task.id];
   $("#saved-vote").hidden = !previousVote;
   $("#saved-vote").textContent = previousVote
     ? `★ TWÓJ GŁOS: ${previousVote === "yes" ? "TAK" : "NIE"} · ZAGŁOSUJ PONOWNIE, BY GO ZMIENIĆ`
     : "";
-  setMessage(!state.persistenceAvailable
+  setMessage(isGitHubTask
+    ? "KLIKNIJ TAK/NIE, ABY OTWORZYĆ ZGŁOSZENIE. ZAGŁOSUJ REAKCJĄ 👍/👎, POTEM WRÓĆ I KLIKNIJ DALEJ."
+    : !state.persistenceAvailable
     ? "PRZEGLĄDARKA NIE ZAPISAŁA DANYCH — GŁOS JEST TYLKO W TEJ SESJI."
     : previousVote ? "MOŻESZ ZMIENIĆ SWÓJ GŁOS." : "TWÓJ GŁOS, TWOJA SIŁA.",
-  state.persistenceAvailable ? "" : "message-warning");
+  isGitHubTask || state.persistenceAvailable ? "" : "message-warning");
   drawScene();
 }
 
 function submitVote(choice) {
   const task = tasks[state.index];
   if (!task || state.busy || (choice !== "yes" && choice !== "no")) return;
+  if (task.source === "github") {
+    window.open(task.githubUrl, "_blank", "noopener,noreferrer");
+    setMessage(`W OTWARTEJ KARCIE DODAJ REAKCJĘ ${choice === "yes" ? "👍" : "👎"}. WRÓĆ I KLIKNIJ DALEJ.`);
+    return;
+  }
   state.busy = true;
   state.votes[task.id] = choice;
   state.sessionVotes.add(task.id);
@@ -179,9 +197,10 @@ function renderResults() {
     totalYes += totals.yes;
     totalNo += totals.no;
   }
-  $("#results-summary").textContent =
-    `W TEJ SERII ZAGŁOSOWAŁEŚ NA ${state.sessionVotes.size} ZADAŃ. ` +
-    `PRZYKŁADOWY WYNIK WSZYSTKICH GRACZY: ${totalYes} × TAK / ${totalNo} × NIE.`;
+  $("#results-summary").textContent = state.source === "github"
+    ? `REAKCJE W GITHUBIE: ${totalYes} × TAK / ${totalNo} × NIE. ZALOGUJ SIĘ, ABY ZAGŁOSOWAĆ.`
+    : `W TEJ SERII ZAGŁOSOWAŁEŚ NA ${state.sessionVotes.size} ZADAŃ. ` +
+      `PRZYKŁADOWY WYNIK WSZYSTKICH GRACZY: ${totalYes} × TAK / ${totalNo} × NIE.`;
   $("#results-list").innerHTML = tasks.map((task, index) => {
     const totals = taskTotals(task);
     const vote = state.votes[task.id];
@@ -293,6 +312,55 @@ function drawScene() {
   }
 }
 
+async function loadPublicTasks() {
+  const status = $("#local-note");
+  const apiUrl = `https://api.github.com/repos/${PUBLIC_REPO}/issues?state=open&labels=${encodeURIComponent(PUBLIC_LABEL)}&per_page=100`;
+  try {
+    const response = await fetch(apiUrl, {
+      headers: {
+        Accept: "application/vnd.github.squirrel-girl-preview+json",
+        "X-GitHub-Api-Version": "2022-11-28",
+      },
+    });
+    if (!response.ok) throw new Error(`GitHub API returned ${response.status}`);
+    const issues = await response.json();
+    if (!Array.isArray(issues)) throw new Error("GitHub API returned an invalid issue list");
+
+    const publishedTasks = issues
+      .filter((issue) =>
+        !issue.pull_request &&
+        Array.isArray(issue.labels) &&
+        issue.labels.some((label) => label.name === PUBLIC_LABEL) &&
+        Number.isSafeInteger(issue.number))
+      .map((issue) => ({
+        id: `issue-${issue.number}`,
+        title: issue.title,
+        description: issue.body || "Brak dodatkowego opisu.",
+        yes: Number(issue.reactions?.["+1"] || 0),
+        no: Number(issue.reactions?.["-1"] || 0),
+        githubUrl: `https://github.com/${PUBLIC_REPO}/issues/${issue.number}`,
+        source: "github",
+      }));
+
+    if (!publishedTasks.length) {
+      status.textContent = "Brak publicznych pomysłów. Na razie możesz zagrać w demo z 17 przykładowymi zadaniami.";
+      return;
+    }
+
+    tasks = publishedTasks;
+    state.source = "github";
+    state.newTasks = new Set(tasks.filter((task) => !knownTaskIds.includes(task.id)).map((task) => task.id));
+    $("#demo-label").textContent = "GŁOSY W GITHUBIE";
+    $("#footer-status").textContent = `${tasks.length} PUBLICZNYCH POMYSŁÓW`;
+    status.textContent = "Głosowanie wymaga konta GitHub. Kliknij TAK/NIE, aby otworzyć zgłoszenie i dodać reakcję 👍/👎.";
+  } catch (error) {
+    console.error("Could not load public GitHub issues:", error);
+    status.textContent = "Nie udało się pobrać publicznych pomysłów z GitHuba. Możesz zagrać w lokalne demo.";
+  } finally {
+    $("#start-button").disabled = false;
+  }
+}
+
 $("#start-button").addEventListener("click", startGame);
 $("#again-button").addEventListener("click", startGame);
 $("#vote-no").addEventListener("click", () => submitVote("no"));
@@ -323,3 +391,4 @@ document.addEventListener("keydown", (event) => {
 showScreen("intro");
 writeStorage();
 drawScene();
+loadPublicTasks();

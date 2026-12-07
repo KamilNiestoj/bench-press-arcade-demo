@@ -15,7 +15,7 @@
     <header class="topbar">
       <a class="brand" href="./" aria-label="Bench Press — początek gry">BENCH<span>PRESS</span></a>
       <div class="top-meta">
-        <span class="demo-label"><i></i> LOKALNE DEMO</span>
+        <span id="demo-label" class="demo-label"><i></i> LOKALNE DEMO</span>
         <span class="divider">|</span>
         <span>MUSCLE BEACH, CA <b>✳</b></span>
         <button id="sound-toggle" class="sound-toggle" type="button" aria-pressed="false" aria-label="Włącz dźwięk">♫ OFF</button>
@@ -35,15 +35,15 @@
         <h1>BENCH<br><span>PRESS</span></h1>
         <p class="intro-copy">Pomysły na sztangę. Twój głos pomoże wybrać,<br class="desktop-only"> co z ławeczki trafi na deskę kreślarską.</p>
         <div class="mascot-caption"><span>✦</span> GOTOWY NA SERIĘ? <span>✦</span></div>
-        <button id="start-button" class="pixel-button start-button" type="button">START GAME &nbsp;▶</button>
-        <p class="local-note">Prototyp z przykładowymi zadaniami.<br>Twoje głosy zostają tylko w tej przeglądarce.</p>
+        <button id="start-button" class="pixel-button start-button" type="button" disabled>START GAME &nbsp;▶</button>
+        <p id="local-note" class="local-note">Ładowanie publicznych pomysłów…</p>
       </section>
 
       <section id="game-screen" class="screen play-screen" hidden>
         <div class="game-status">
           <span id="round-status">ZADANIE 01 / 17</span>
           <span id="new-badge" class="new-badge" hidden>★ NOWE</span>
-          <span>TWÓJ SET <b id="session-count">00</b></span>
+          <span id="session-metric">TWÓJ SET <b id="session-count">00</b></span>
         </div>
         <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
 
@@ -51,6 +51,7 @@
           <span id="task-number" class="task-number">NO. 001</span>
           <h2 id="task-title">Zadanie 1</h2>
           <p id="task-description"></p>
+          <a id="issue-link" class="issue-link" href="#" target="_blank" rel="noopener noreferrer" hidden>OTWÓRZ ZGŁOSZENIE W GITHUBIE ↗</a>
           <div class="vote-results">
             <div class="vote-total total-yes"><span>▲ TAK</span><strong id="yes-total">0</strong></div>
             <div class="vote-meter" aria-hidden="true"><div id="yes-meter" class="meter-yes"></div><div id="no-meter" class="meter-no"></div></div>
