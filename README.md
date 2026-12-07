@@ -6,4 +6,8 @@ The demo has 17 fictional tasks. Votes are stored in the current browser only an
 
 To play locally, open `index.html` in a modern browser.
 
-GitHub Actions deploys the site to GitHub Pages when the game files change on `main`. The public site URL is shown in the deployment workflow summary after a successful run.
+## Play
+
+[Open the public game](https://kamilniestoj.github.io/bench-press-arcade-demo/).
+
+GitHub Actions deploys the site to GitHub Pages when the game files change on `main`.
