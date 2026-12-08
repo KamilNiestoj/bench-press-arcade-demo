@@ -54,6 +54,7 @@ const state = {
   apiAvailable: false,
   authConfigured: false,
   user: null,
+  authInProgress: false,
   sound: false,
   liftUntil: 0,
   busy: false,
@@ -174,7 +175,7 @@ async function submitVote(choice) {
           issueNumber: Number(task.id.slice("issue-".length)),
           choice,
         }));
-        window.location.href = "/auth/login";
+        await startGitHubAuth();
         return;
       }
 
@@ -434,27 +435,92 @@ async function initializeAuth() {
   state.apiAvailable = true;
   state.authConfigured = true;
   state.user = data.user;
-  $("#auth-button").hidden = !state.authConfigured;
-  $("#auth-button").textContent = state.user ? `WYLOGUJ · @${state.user.login}` : "ZALOGUJ GITHUB";
-  $("#auth-button").setAttribute("aria-label", state.user
-    ? `Wyloguj ${state.user.login} z GitHuba`
-    : "Zaloguj się do GitHuba, aby głosować");
+  updateAuthButton();
 
   if (!state.user) return;
+  await completePendingVote();
+}
+
+async function completePendingVote() {
   let pendingVote;
   try {
     pendingVote = JSON.parse(sessionStorage.getItem(PENDING_VOTE_KEY) || "null");
   } catch {
     sessionStorage.removeItem(PENDING_VOTE_KEY);
+    return false;
   }
-  if (!pendingVote || !["yes", "no"].includes(pendingVote.choice)) return;
+  if (!pendingVote || !["yes", "no"].includes(pendingVote.choice)) return false;
   const index = tasks.findIndex((task) => task.id === `issue-${pendingVote.issueNumber}`);
   sessionStorage.removeItem(PENDING_VOTE_KEY);
-  if (index < 0) return;
+  if (index < 0) return false;
   startGame();
   state.index = index;
   renderTask();
   await submitVote(pendingVote.choice);
+  return true;
+}
+
+function updateAuthButton() {
+  $("#auth-button").hidden = !state.authConfigured;
+  $("#auth-button").textContent = state.user ? `WYLOGUJ · @${state.user.login}` : "ZALOGUJ GITHUB";
+  $("#auth-button").setAttribute("aria-label", state.user
+    ? `Wyloguj ${state.user.login} z GitHuba`
+    : "Zaloguj się do GitHuba, aby głosować");
+}
+
+async function startGitHubAuth() {
+  if (state.authInProgress) return;
+  state.authInProgress = true;
+  try {
+    const response = await fetch("/auth/device", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: "{}",
+      cache: "no-store",
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Nie udało się rozpocząć logowania.");
+
+    $("#auth-user-code").textContent = result.userCode;
+    $("#auth-verification-link").href = result.verificationUri || "https://github.com/login/device";
+    $("#auth-dialog-status").textContent = "Oczekiwanie na potwierdzenie w GitHubie…";
+    $("#auth-dialog").showModal();
+    let interval = result.interval;
+    const deadline = Date.now() + result.expiresIn * 1000;
+    while (state.authInProgress && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, interval * 1000));
+      if (!state.authInProgress) return;
+      const pollResponse = await fetch("/auth/poll", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+        cache: "no-store",
+      });
+      const pollResult = await pollResponse.json();
+      if (!state.authInProgress) return;
+      if (pollResponse.status === 202 && pollResult.status === "pending") {
+        interval = pollResult.interval;
+        continue;
+      }
+      if (!pollResponse.ok) throw new Error(pollResult.error || "Logowanie do GitHuba nie powiodło się.");
+      if (pollResult.status !== "authorized" || !pollResult.user?.login) {
+        throw new Error("GitHub nie potwierdził logowania.");
+      }
+      state.user = pollResult.user;
+      $("#auth-dialog").close();
+      updateAuthButton();
+      const resumedVote = await completePendingVote();
+      if (!resumedVote) setMessage(`ZALOGOWANO JAKO @${state.user.login}. MOŻESZ ODDAĆ GŁOS.`);
+      return;
+    }
+    if (state.authInProgress) throw new Error("Kod logowania wygasł. Spróbuj ponownie.");
+  } catch (error) {
+    console.error("Could not complete GitHub device sign-in:", error);
+    if ($("#auth-dialog").open) $("#auth-dialog").close();
+    setMessage(error.message || "NIE UDAŁO SIĘ ZALOGOWAĆ DO GITHUBA.", "message-warning");
+  } finally {
+    state.authInProgress = false;
+  }
 }
 
 $("#start-button").addEventListener("click", startGame);
@@ -464,7 +530,7 @@ $("#vote-yes").addEventListener("click", () => submitVote("yes"));
 $("#skip-button").addEventListener("click", skipTask);
 $("#auth-button").addEventListener("click", async () => {
   if (!state.user) {
-    window.location.href = "/auth/login";
+    await startGitHubAuth();
     return;
   }
   const response = await fetch("/auth/logout", {
@@ -476,6 +542,19 @@ $("#auth-button").addEventListener("click", async () => {
     return;
   }
   window.location.reload();
+});
+$("#auth-cancel-button").addEventListener("click", () => {
+  state.authInProgress = false;
+  sessionStorage.removeItem(PENDING_VOTE_KEY);
+  $("#auth-dialog").close();
+  fetch("/auth/cancel", { method: "POST", headers: { "Content-Type": "application/json" } })
+    .catch((error) => console.error("Could not cancel GitHub device sign-in:", error));
+});
+$("#auth-dialog").addEventListener("cancel", () => {
+  state.authInProgress = false;
+  sessionStorage.removeItem(PENDING_VOTE_KEY);
+  fetch("/auth/cancel", { method: "POST", headers: { "Content-Type": "application/json" } })
+    .catch((error) => console.error("Could not cancel GitHub device sign-in:", error));
 });
 $("#sound-toggle").addEventListener("click", (event) => {
   state.sound = !state.sound;

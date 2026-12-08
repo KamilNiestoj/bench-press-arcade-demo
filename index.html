@@ -12,6 +12,16 @@
 </head>
 <body>
   <main class="arcade">
+    <dialog id="auth-dialog" class="auth-dialog" aria-labelledby="auth-dialog-title">
+      <p class="eyebrow">JESZCZE JEDEN KROK</p>
+      <h2 id="auth-dialog-title">Zaloguj się do GitHuba</h2>
+      <p>Otwórz GitHuba, wpisz ten kod i zatwierdź dostęp dla gry:</p>
+      <output id="auth-user-code" class="auth-user-code"></output>
+      <a id="auth-verification-link" class="pixel-button auth-open-button" href="https://github.com/login/device" target="_blank" rel="noopener noreferrer">OTWÓRZ GITHUB ↗</a>
+      <p id="auth-dialog-status" class="auth-dialog-status" role="status" aria-live="polite"></p>
+      <button id="auth-cancel-button" class="auth-cancel-button" type="button">ANULUJ</button>
+    </dialog>
+
     <header class="topbar">
       <a class="brand" href="./" aria-label="Bench Press — początek gry">BENCH<span>PRESS</span></a>
       <div class="top-meta">
