@@ -471,6 +471,10 @@ function updateAuthButton() {
 async function startGitHubAuth() {
   if (state.authInProgress) return;
   state.authInProgress = true;
+  $("#auth-user-code").textContent = "…";
+  $("#auth-verification-link").href = "https://github.com/login/device";
+  $("#auth-dialog-status").textContent = "Łączenie z GitHubem…";
+  $("#auth-dialog").showModal();
   try {
     const response = await fetch("/auth/device", {
       method: "POST",
@@ -484,7 +488,6 @@ async function startGitHubAuth() {
     $("#auth-user-code").textContent = result.userCode;
     $("#auth-verification-link").href = result.verificationUri || "https://github.com/login/device";
     $("#auth-dialog-status").textContent = "Oczekiwanie na potwierdzenie w GitHubie…";
-    $("#auth-dialog").showModal();
     let interval = result.interval;
     const deadline = Date.now() + result.expiresIn * 1000;
     while (state.authInProgress && Date.now() < deadline) {
@@ -516,7 +519,7 @@ async function startGitHubAuth() {
     if (state.authInProgress) throw new Error("Kod logowania wygasł. Spróbuj ponownie.");
   } catch (error) {
     console.error("Could not complete GitHub device sign-in:", error);
-    if ($("#auth-dialog").open) $("#auth-dialog").close();
+    $("#auth-dialog-status").textContent = error.message || "Nie udało się rozpocząć logowania.";
     setMessage(error.message || "NIE UDAŁO SIĘ ZALOGOWAĆ DO GITHUBA.", "message-warning");
   } finally {
     state.authInProgress = false;
