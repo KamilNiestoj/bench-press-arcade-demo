@@ -2,6 +2,7 @@
 
 const $ = (selector) => document.querySelector(selector);
 const STORAGE_KEY = "bench-press-arcade-demo";
+const PENDING_VOTE_KEY = "bench-press-pending-vote";
 const PUBLIC_REPO = "KamilNiestoj/bench-press-arcade-demo";
 const PUBLIC_LABEL = "arcade: public";
 const demoTasks = Array.from({ length: 17 }, (_, index) => {
@@ -50,6 +51,9 @@ const state = {
   index: 0,
   sessionVotes: new Set(),
   source: "demo",
+  apiAvailable: false,
+  authConfigured: false,
+  user: null,
   sound: false,
   liftUntil: 0,
   busy: false,
@@ -144,7 +148,11 @@ function renderTask() {
     ? `★ TWÓJ GŁOS: ${previousVote === "yes" ? "TAK" : "NIE"} · ZAGŁOSUJ PONOWNIE, BY GO ZMIENIĆ`
     : "";
   setMessage(isGitHubTask
-    ? "KLIKNIJ TAK/NIE, ABY OTWORZYĆ ZGŁOSZENIE. ZAGŁOSUJ REAKCJĄ 👍/👎, POTEM WRÓĆ I KLIKNIJ DALEJ."
+    ? state.apiAvailable
+      ? state.user
+        ? "KLIKNIJ TAK LUB NIE — GŁOS ZAPISZE SIĘ W GITHUBIE."
+        : "ZALOGUJ SIĘ PRZYCISKIEM U GÓRY. TAK/NIE ZAPISZE GŁOS PO ZALOGOWANIU."
+      : "KLIKNIJ TAK/NIE, ABY OTWORZYĆ ZGŁOSZENIE. ZAGŁOSUJ REAKCJĄ 👍/👎, POTEM WRÓĆ I KLIKNIJ DALEJ."
     : !state.persistenceAvailable
     ? "PRZEGLĄDARKA NIE ZAPISAŁA DANYCH — GŁOS JEST TYLKO W TEJ SESJI."
     : previousVote ? "MOŻESZ ZMIENIĆ SWÓJ GŁOS." : "TWÓJ GŁOS, TWOJA SIŁA.",
@@ -152,10 +160,54 @@ function renderTask() {
   drawScene();
 }
 
-function submitVote(choice) {
+async function submitVote(choice) {
   const task = tasks[state.index];
   if (!task || state.busy || (choice !== "yes" && choice !== "no")) return;
   if (task.source === "github") {
+    if (state.apiAvailable) {
+      if (!state.authConfigured) {
+        setMessage("GŁOSOWANIE JEDNYM KLIKNIĘCIEM NIE JEST JESZCZE SKONFIGUROWANE.", "message-warning");
+        return;
+      }
+      if (!state.user) {
+        sessionStorage.setItem(PENDING_VOTE_KEY, JSON.stringify({
+          issueNumber: Number(task.id.slice("issue-".length)),
+          choice,
+        }));
+        window.location.href = "/auth/login";
+        return;
+      }
+
+      state.busy = true;
+      setMessage("ZAPISUJĘ GŁOS…");
+      try {
+        const response = await fetch("/api/vote", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            issueNumber: Number(task.id.slice("issue-".length)),
+            choice,
+          }),
+          cache: "no-store",
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error || `Błąd głosowania (${response.status}).`);
+        task.yes = result.yes;
+        task.no = result.no;
+        state.votes[task.id] = choice;
+        state.sessionVotes.add(task.id);
+        state.liftUntil = performance.now() + 550;
+        playTone(choice === "yes" ? 880 : 190, 0.14, choice === "yes" ? "square" : "triangle");
+        drawScene();
+        state.index += 1;
+        setTimeout(renderTask, 120);
+      } catch (error) {
+        console.error("Could not save GitHub vote:", error);
+        setMessage(error.message || "NIE UDAŁO SIĘ ZAPISAĆ GŁOSU. SPRÓBUJ PONOWNIE.", "message-warning");
+        state.busy = false;
+      }
+      return;
+    }
     window.open(task.githubUrl, "_blank", "noopener,noreferrer");
     setMessage(`W OTWARTEJ KARCIE DODAJ REAKCJĘ ${choice === "yes" ? "👍" : "👎"}. WRÓĆ I KLIKNIJ DALEJ.`);
     return;
@@ -198,7 +250,8 @@ function renderResults() {
     totalNo += totals.no;
   }
   $("#results-summary").textContent = state.source === "github"
-    ? `REAKCJE W GITHUBIE: ${totalYes} × TAK / ${totalNo} × NIE. ZALOGUJ SIĘ, ABY ZAGŁOSOWAĆ.`
+    ? `REAKCJE W GITHUBIE: ${totalYes} × TAK / ${totalNo} × NIE.` +
+      (state.apiAvailable ? ` GŁOSY ZAPISANE PRZEZ ${state.sessionVotes.size} KLIKNIĘĆ W TEJ SERII.` : " ZALOGUJ SIĘ W GITHUBIE, ABY ZAGŁOSOWAĆ.")
     : `W TEJ SERII ZAGŁOSOWAŁEŚ NA ${state.sessionVotes.size} ZADAŃ. ` +
       `PRZYKŁADOWY WYNIK WSZYSTKICH GRACZY: ${totalYes} × TAK / ${totalNo} × NIE.`;
   $("#results-list").innerHTML = tasks.map((task, index) => {
@@ -352,7 +405,14 @@ async function loadPublicTasks() {
     state.newTasks = new Set(tasks.filter((task) => !knownTaskIds.includes(task.id)).map((task) => task.id));
     $("#demo-label").textContent = "GŁOSY W GITHUBIE";
     $("#footer-status").textContent = `${tasks.length} PUBLICZNYCH POMYSŁÓW`;
-    status.textContent = "Głosowanie wymaga konta GitHub. Kliknij TAK/NIE, aby otworzyć zgłoszenie i dodać reakcję 👍/👎.";
+    await initializeAuth();
+    status.textContent = state.apiAvailable && !state.authConfigured
+      ? "Głosowanie jednym kliknięciem oczekuje na konfigurację logowania."
+      : state.apiAvailable
+      ? state.user
+        ? `Zalogowano jako @${state.user.login}. Głosuj przyciskiem TAK lub NIE.`
+        : "Zaloguj się do GitHuba, aby głosować bezpośrednio w grze."
+      : "Głosowanie wymaga konta GitHub. Kliknij TAK/NIE, aby otworzyć zgłoszenie i dodać reakcję 👍/👎.";
   } catch (error) {
     console.error("Could not load public GitHub issues:", error);
     status.textContent = "Nie udało się pobrać publicznych pomysłów z GitHuba. Możesz zagrać w lokalne demo.";
@@ -361,11 +421,62 @@ async function loadPublicTasks() {
   }
 }
 
+async function initializeAuth() {
+  const response = await fetch("/api/session", { cache: "no-store" }).catch(() => null);
+  if (!response || !response.headers.get("content-type")?.includes("application/json")) return;
+  if (!response.ok) {
+    state.apiAvailable = response.status !== 404;
+    state.authConfigured = response.status !== 503;
+    $("#local-note").textContent = "Logowanie do głosowania nie jest jeszcze skonfigurowane.";
+    return;
+  }
+  const data = await response.json();
+  state.apiAvailable = true;
+  state.authConfigured = true;
+  state.user = data.user;
+  $("#auth-button").hidden = !state.authConfigured;
+  $("#auth-button").textContent = state.user ? `WYLOGUJ · @${state.user.login}` : "ZALOGUJ GITHUB";
+  $("#auth-button").setAttribute("aria-label", state.user
+    ? `Wyloguj ${state.user.login} z GitHuba`
+    : "Zaloguj się do GitHuba, aby głosować");
+
+  if (!state.user) return;
+  let pendingVote;
+  try {
+    pendingVote = JSON.parse(sessionStorage.getItem(PENDING_VOTE_KEY) || "null");
+  } catch {
+    sessionStorage.removeItem(PENDING_VOTE_KEY);
+  }
+  if (!pendingVote || !["yes", "no"].includes(pendingVote.choice)) return;
+  const index = tasks.findIndex((task) => task.id === `issue-${pendingVote.issueNumber}`);
+  sessionStorage.removeItem(PENDING_VOTE_KEY);
+  if (index < 0) return;
+  startGame();
+  state.index = index;
+  renderTask();
+  await submitVote(pendingVote.choice);
+}
+
 $("#start-button").addEventListener("click", startGame);
 $("#again-button").addEventListener("click", startGame);
 $("#vote-no").addEventListener("click", () => submitVote("no"));
 $("#vote-yes").addEventListener("click", () => submitVote("yes"));
 $("#skip-button").addEventListener("click", skipTask);
+$("#auth-button").addEventListener("click", async () => {
+  if (!state.user) {
+    window.location.href = "/auth/login";
+    return;
+  }
+  const response = await fetch("/auth/logout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!response.ok) {
+    setMessage("NIE UDAŁO SIĘ WYLOGOWAĆ. SPRÓBUJ PONOWNIE.", "message-warning");
+    return;
+  }
+  window.location.reload();
+});
 $("#sound-toggle").addEventListener("click", (event) => {
   state.sound = !state.sound;
   event.currentTarget.textContent = state.sound ? "♫ ON" : "♫ OFF";
