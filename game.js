@@ -429,6 +429,7 @@ async function initializeAuth() {
     state.apiAvailable = response.status !== 404;
     state.authConfigured = response.status !== 503;
     $("#local-note").textContent = "Logowanie do głosowania nie jest jeszcze skonfigurowane.";
+    updateAuthButton();
     return;
   }
   const data = await response.json();
@@ -461,7 +462,7 @@ async function completePendingVote() {
 }
 
 function updateAuthButton() {
-  $("#auth-button").hidden = !state.authConfigured;
+  $("#auth-button").hidden = !state.apiAvailable;
   $("#auth-button").textContent = state.user ? `WYLOGUJ · @${state.user.login}` : "ZALOGUJ GITHUB";
   $("#auth-button").setAttribute("aria-label", state.user
     ? `Wyloguj ${state.user.login} z GitHuba`

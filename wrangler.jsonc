@@ -3,6 +3,9 @@
   "name": "bench-press-arcade",
   "main": "worker.mjs",
   "compatibility_date": "2026-12-08",
+  "vars": {
+    "GITHUB_CLIENT_ID": "Iv23liapWZYFOFfEDrnq"
+  },
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
